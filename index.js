@@ -84,46 +84,41 @@ async function runExport() {
   try {
     const mailboxes = await client.list();
 
+    // Gather mailbox stats (no lock needed for STATUS)
+    const mailboxStats = [];
+    for (const mb of mailboxes) {
+      const status = await client.status(mb.path, { messages: true });
+      mailboxStats.push({ ...mb, messages: status.messages });
+    }
+
+    const totalMessages = mailboxStats.reduce((s, m) => s + m.messages, 0);
+
     if (opts.dryRun) {
       console.log("\n[DRY RUN] Export preview:\n");
-      for (const mb of mailboxes) {
-        const lock = await client.getMailboxLock(mb.path);
-        try {
-          const status = await client.status(mb.path, { messages: true });
-          console.log(`  ${mb.path}: ${status.messages} messages`);
-        } finally {
-          lock.release();
-        }
+      console.log(`  Backup directory: ${backupRoot}\n`);
+      for (const mb of mailboxStats) {
+        const dir = path.join(backupRoot, sanitizePath(mb.path));
+        console.log(`  ${mb.path} → ${dir} (${mb.messages} messages)`);
       }
-      console.log(`\nTotal mailboxes: ${mailboxes.length}`);
+      console.log(`\n  Total: ${mailboxStats.length} mailboxes, ${totalMessages} messages`);
       return;
     }
 
-    const mbBar = new cliProgress.SingleBar(
-      {
-        format:
-          "Mailboxes |{bar}| {value}/{total} | {mailbox}",
-        clearOnComplete: false,
-        hideCursor: true,
-      },
-      cliProgress.Presets.shades_classic
-    );
-    mbBar.start(mailboxes.length, 0, { mailbox: "" });
+    console.log(`\nExporting ${totalMessages} messages from ${mailboxStats.length} mailboxes\n`);
 
-    for (const mb of mailboxes) {
-      mbBar.update({ mailbox: mb.path });
-
+    for (const [mbIdx, mb] of mailboxStats.entries()) {
       const mailboxDir = path.join(backupRoot, sanitizePath(mb.path));
       await ensureDir(mailboxDir);
 
+      const prefix = `[${mbIdx + 1}/${mailboxStats.length}] ${mb.path}`;
+
+      if (mb.messages === 0) {
+        console.log(`${prefix}: empty, skipping`);
+        continue;
+      }
+
       const lock = await client.getMailboxLock(mb.path, { readOnly: true });
       try {
-        const status = await client.status(mb.path, { messages: true });
-        if (status.messages === 0) {
-          mbBar.increment();
-          continue;
-        }
-
         // Collect UIDs first
         const uids = [];
         for await (const msg of client.fetch("1:*", { uid: true })) {
@@ -132,9 +127,8 @@ async function runExport() {
 
         const msgBar = new cliProgress.SingleBar(
           {
-            format:
-              "  Emails  |{bar}| {value}/{total}",
-            clearOnComplete: true,
+            format: `${prefix} |{bar}| {value}/{total}`,
+            clearOnComplete: false,
             hideCursor: true,
           },
           cliProgress.Presets.shades_classic
@@ -166,11 +160,8 @@ async function runExport() {
       } finally {
         lock.release();
       }
-
-      mbBar.increment();
     }
 
-    mbBar.stop();
     console.log("\nExport complete.");
   } finally {
     await client.logout();
@@ -212,12 +203,15 @@ async function runImport() {
     return;
   }
 
+  const totalEmails = discovered.reduce((s, d) => s + d.emls.length, 0);
+
   if (opts.dryRun) {
     console.log("\n[DRY RUN] Import preview:\n");
-    for (const { mailboxPath, emls } of discovered) {
-      console.log(`  ${mailboxPath || "(root)"}: ${emls.length} emails`);
+    console.log(`  Backup directory: ${baseDir}\n`);
+    for (const { dir, mailboxPath, emls } of discovered) {
+      console.log(`  ${dir} → ${mailboxPath || "(root)"} (${emls.length} emails)`);
     }
-    console.log(`\nTotal mailboxes: ${discovered.length}`);
+    console.log(`\n  Total: ${discovered.length} mailboxes, ${totalEmails} emails`);
     return;
   }
 
@@ -225,24 +219,13 @@ async function runImport() {
   await client.connect();
 
   try {
-    const mbBar = new cliProgress.SingleBar(
-      {
-        format:
-          "Mailboxes |{bar}| {value}/{total} | {mailbox}",
-        clearOnComplete: false,
-        hideCursor: true,
-      },
-      cliProgress.Presets.shades_classic
-    );
-    mbBar.start(discovered.length, 0, { mailbox: "" });
+    console.log(`\nImporting ${totalEmails} emails into ${discovered.length} mailboxes\n`);
 
-    for (const { dir, mailboxPath, emls } of discovered) {
+    for (const [mbIdx, { dir, mailboxPath, emls }] of discovered.entries()) {
       if (!mailboxPath) {
-        mbBar.increment({ mailbox: "(root — skipped)" });
+        console.log(`[${mbIdx + 1}/${discovered.length}] (root — skipped)`);
         continue;
       }
-
-      mbBar.update({ mailbox: mailboxPath });
 
       // Create mailbox if it doesn't exist (ignores error if already exists)
       try {
@@ -251,11 +234,12 @@ async function runImport() {
         // Already exists — fine
       }
 
+      const prefix = `[${mbIdx + 1}/${discovered.length}] ${mailboxPath}`;
+
       const msgBar = new cliProgress.SingleBar(
         {
-          format:
-            "  Emails  |{bar}| {value}/{total}",
-          clearOnComplete: true,
+          format: `${prefix} |{bar}| {value}/{total}`,
+          clearOnComplete: false,
           hideCursor: true,
         },
         cliProgress.Presets.shades_classic
@@ -270,10 +254,8 @@ async function runImport() {
       });
 
       msgBar.stop();
-      mbBar.increment();
     }
 
-    mbBar.stop();
     console.log("\nImport complete.");
   } finally {
     await client.logout();
