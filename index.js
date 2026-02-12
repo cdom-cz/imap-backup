@@ -31,6 +31,9 @@ if (!["export", "import"].includes(opts.mode)) {
 
 opts.secure = opts.secure === "true";
 
+// Resolve backup root: <out>/<sanitized-username>/
+const backupRoot = path.join(opts.out, sanitizePath(opts.user));
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -110,7 +113,7 @@ async function runExport() {
     for (const mb of mailboxes) {
       mbBar.update({ mailbox: mb.path });
 
-      const mailboxDir = path.join(opts.out, sanitizePath(mb.path));
+      const mailboxDir = path.join(backupRoot, sanitizePath(mb.path));
       await ensureDir(mailboxDir);
 
       const lock = await client.getMailboxLock(mb.path, { readOnly: true });
@@ -179,7 +182,7 @@ async function runExport() {
 // ---------------------------------------------------------------------------
 
 async function runImport() {
-  const baseDir = opts.out;
+  const baseDir = backupRoot;
 
   // Discover mailbox directories (each subdir = one mailbox)
   const discovered = [];
