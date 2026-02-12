@@ -1,0 +1,24 @@
+{
+  "name": "imap-backup",
+  "version": "1.0.0",
+  "description": "One-shot IMAP mailbox export/import CLI tool",
+  "type": "module",
+  "bin": {
+    "imap-backup": "./index.js"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": ["imap", "backup", "email", "export", "import"],
+  "author": "CDOM.cz",
+  "license": "MIT",
+  "packageManager": "pnpm@10.25.0",
+  "volta": {
+    "node": "22.22.0"
+  },
+  "dependencies": {
+    "cli-progress": "^3.12.0",
+    "commander": "^14.0.3",
+    "imapflow": "^1.2.9"
+  }
+}
